@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+ <meta charset="UTF-8"/>
+ <title>Voice-to-Excel</title>
+ <meta name="viewport" content="width=device-width,initial-scale=1"/>
+ <style>
+   body{font-family:system-ui,Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;padding:2rem;background:#f7f7f7}
+   h1{margin:.2em 0 .6em}
+   #recBtn{width:160px;height:160px;border-radius:50%;border:none;background:#e53935;color:#fff;font-size:1.4em;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25);transition:background .2s}
+   #recBtn:hover{background:#c62828}
+   #recBtn.recording{background:#43a047;box-shadow:0 0 0 4px #fff,0 0 0 6px #43a047}
+   #status{margin:1em 0;height:1.2em;color:#555}
+   table{border-collapse:collapse;margin-top:1.5em;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+   th,td{padding:.5em .8em;border:1px solid #ddd}
+   th{background:#eee}
+   #downloadBtn{margin-top:1.2em;padding:.6em 1.2em;font-size:1em;border:none;background:#1976d2;color:#fff;border-radius:4px;cursor:pointer}
+   #downloadBtn:disabled{background:#90caf9;cursor:not-allowed}
+ </style>
+ <!-- SheetJS library for Excel export -->
+ <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+ <h1>Voice-to-Excel</h1>
+
+ <button id="recBtn" aria-label="Hold to record">🎤<br>Hold to record</button>
+ <div id="status"></div>
+
+ <table id="tbl" hidden>
+   <thead><tr></tr></thead>
+   <tbody></tbody>
+ </table>
+ <button id="downloadBtn" hidden>Download Excel</button>
+
+ <script>
+   /* ========== speech recognition setup ========== */
+   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+   if(!SpeechRecognition){alert("Speech recognition not supported in this browser."); throw new Error("No SR")}
+
+   const rec = new SpeechRecognition();
+   rec.lang = "en-US";
+   rec.interimResults = false;
+   rec.continuous = true;
+
+   const recBtn = document.getElementById('recBtn');
+   const status = document.getElementById('status');
+   const tbl = document.getElementById('tbl');
+   const dlBtn = document.getElementById('downloadBtn');
+
+   let finalTranscript = "";
+
+   rec.onresult = e => {
+     let interim = "";
+     for(let i=e.resultIndex;i<e.results.length;i++){
+       const tr = e.results[i];
+       if(tr.isFinal) finalTranscript += tr[0].transcript;
+       else interim += tr[0].transcript;
+     }
+     status.textContent = (interim||"…");
+   };
+   rec.onerror = e => {status.textContent="Error: "+e.error; rec.stop()};
+   rec.onend = () => {
+     recBtn.classList.remove('recording');
+     status.textContent="";
+     if(finalTranscript.trim()) appendToTable(finalTranscript.trim());
+     finalTranscript="";
+   };
+
+   /* ========== UI button ========== */
+   recBtn.addEventListener('mousedown',startRec);
+   recBtn.addEventListener('touchstart',startRec,{passive:true});
+   recBtn.addEventListener('mouseup',stopRec);
+   recBtn.addEventListener('touchend',stopRec);
+
+   function startRec(e){e.preventDefault(); finalTranscript=""; rec.start(); recBtn.classList.add('recording');}
+   function stopRec(e){e.preventDefault(); rec.stop();}
+
+   /* ========== text → table → Excel ========== */
+   const rows = [];               // 2-D array
+
+   function appendToTable(text){
+     // parse: comma = next column, period/semicolon/newline = next row
+     const lines = text.split(/[;\.\n\r]+/).filter(Boolean);
+     lines.forEach(raw=>{
+       const cells = raw.split(',').map(s=>s.trim());
+       rows.push(cells);
+     });
+     renderTable();
+     dlBtn.hidden = false;
+   }
+
+   function renderTable(){
+     const maxCols = Math.max(0,...rows.map(r=>r.length));
+     const thead = tbl.querySelector('thead tr');
+     thead.innerHTML="";
+     for(let i=0;i<maxCols;i++){
+       const th=document.createElement('th');
+       th.textContent="Col "+(i+1);
+       thead.appendChild(th);
+     }
+     const tbody = tbl.tBodies[0];
+     tbody.innerHTML="";
+     rows.forEach(r=>{
+       const tr=document.createElement('tr');
+       for(let i=0;i<maxCols;i++){
+         const td=document.createElement('td');
+         td.textContent=r[i]||"";
+         tr.appendChild(td);
+       }
+       tbody.appendChild(tr);
+     });
+     tbl.hidden=false;
+   }
+
+   /* ========== Excel export ========== */
+   dlBtn.addEventListener('click',()=>{
+     const ws = XLSX.utils.aoa_to_sheet(rows);
+     const wb = XLSX.utils.book_new();
+     XLSX.utils.book_append_sheet(wb, ws, "VoiceSheet");
+     XLSX.writeFile(wb, "voice-to-excel.xlsx");
+   });
+ </script>
+</body>
+</html>
